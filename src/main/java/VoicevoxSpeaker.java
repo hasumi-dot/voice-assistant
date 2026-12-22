@@ -9,37 +9,39 @@ import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
 
-public class Main {
-    static final String BASE = "http://localhost:50021";
-    static final int SPEAKER = 3; // 話者ID（3はずんだもん ノーマル）
+public class VoicevoxSpeaker {
+    private static final String BASE = "http://localhost:50021";
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final int speakerId;
 
-    public static void main(String[] args) throws Exception {
-        String text = "こんにちは。Javaから喋っています。";
-        HttpClient client = HttpClient.newHttpClient();
+    public VoicevoxSpeaker(int speakerId) {
+        this.speakerId = speakerId;
+    }
 
-        // 1. 文章から「読み方のデータ」（JSON）を作ってもらう
+    public void speak(String text) throws Exception {
+        // 1. 読み方のデータ（JSON）を作ってもらう
         String q = URLEncoder.encode(text, StandardCharsets.UTF_8);
         HttpRequest queryReq = HttpRequest.newBuilder()
-                .uri(URI.create(BASE + "/audio_query?text=" + q + "&speaker=" + SPEAKER))
+                .uri(URI.create(BASE + "/audio_query?text=" + q + "&speaker=" + speakerId))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
-        HttpResponse<String> queryRes = client.send(queryReq, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> queryRes = http.send(queryReq, HttpResponse.BodyHandlers.ofString());
         if (queryRes.statusCode() != 200) {
             throw new RuntimeException("audio_query 失敗: " + queryRes.statusCode());
         }
 
-        // 2. そのJSONを渡して、音声（WAV）にしてもらう
+        // 2. 音声（WAV）にしてもらう
         HttpRequest synthReq = HttpRequest.newBuilder()
-                .uri(URI.create(BASE + "/synthesis?speaker=" + SPEAKER))
+                .uri(URI.create(BASE + "/synthesis?speaker=" + speakerId))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(queryRes.body(), StandardCharsets.UTF_8))
                 .build();
-        HttpResponse<byte[]> synthRes = client.send(synthReq, HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> synthRes = http.send(synthReq, HttpResponse.BodyHandlers.ofByteArray());
         if (synthRes.statusCode() != 200) {
             throw new RuntimeException("synthesis 失敗: " + synthRes.statusCode());
         }
 
-        // 3. 受け取ったWAVを再生
+        // 3. 再生して、終わるまで待つ
         try (AudioInputStream in = AudioSystem.getAudioInputStream(new ByteArrayInputStream(synthRes.body()))) {
             Clip clip = AudioSystem.getClip();
             clip.open(in);
